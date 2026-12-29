@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>heart.PROTOCOL_v2.0</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      color: #fff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    #terminal {
+      position: fixed;
+      inset: 0;
+      padding: 28px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 14px;
+      cursor: pointer;
+    }
+
+    .line-sys { color: #e5394d; font-size: 15px; }
+    .line-status { color: #fff; font-weight: 700; font-size: 16px; margin-bottom: 10px; }
+    .line-hint { color: #cfcfcf; font-size: 14px; }
+
+    .btn {
+      margin-top: 8px;
+      width: fit-content;
+      background: #b80d24;
+      color: #fff;
+      border: 1px solid #ff3b52;
+      padding: 14px 22px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 0 24px rgba(184, 13, 36, 0.45);
+    }
+    .btn:active { transform: scale(0.97); }
+
+    .sub {
+      color: #8d8d8d;
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    #swarm {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      display: none;
+      overflow: hidden;
+    }
+
+    .word {
+      position: absolute;
+      white-space: nowrap;
+      font-weight: 700;
+      opacity: 0;
+      transform: scale(0.85);
+      transition: opacity 0.35s ease, transform 0.35s ease;
+      pointer-events: none;
+    }
+    .word.show {
+      opacity: 1;
+      transform: scale(1);
+    }
+    .word.red { color: #e5394d; }
+    .word.white { color: #f5f5f5; }
+  </style>
+</head>
+<body>
+  <div id="terminal">
+    <div class="line-sys" id="sysLine"></div>
+    <div class="line-status" id="statusLine"></div>
+    <div class="line-hint" id="hintLine"></div>
+    <button class="btn" id="openBtn" type="button">🔒 СЕКРЕТНОЕ СООБЩЕНИЕ</button>
+    <div class="sub">(или просто нажми в любом месте)</div>
+  </div>
+
+  <div id="swarm"></div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      tg.setBackgroundColor('#000000');
+      tg.setHeaderColor('#000000');
+    }
+
+    const sysText = '[system] Initializing heart.PROTOCOL_v2.0...';
+    const statusText = '[status] READY';
+    const hintText = '> Секретное сообщение для тебя, открой его';
+
+    const sysEl = document.getElementById('sysLine');
+    const statusEl = document.getElementById('statusLine');
+    const hintEl = document.getElementById('hintLine');
+    const terminalEl = document.getElementById('terminal');
+    const swarmEl = document.getElementById('swarm');
+    const openBtn = document.getElementById('openBtn');
+
+    function typeText(el, text, speed, cb) {
+      let i = 0;
+      const timer = setInterval(() => {
+        el.textContent += text[i++];
+        if (i >= text.length) {
+          clearInterval(timer);
+          if (cb) cb();
+        }
+      }, speed);
+    }
+
+    typeText(sysEl, sysText, 24, () => {
+      setTimeout(() => {
+        statusEl.textContent = statusText;
+        setTimeout(() => {
+          hintEl.textContent = hintText;
+        }, 220);
+      }, 250);
+    });
+
+    const phrases = [
+      'Я тебе кохаю', 'I love you', 'Te amo', 'Je t’aime', 'Ich liebe dich',
+      'Ti amo', 'Seni seviyorum', 'Kocham cię', '愛してる', '사랑해',
+      'Я тебя люблю', 'Ik hou van jou', 'Jag älskar dig', 'Eu te amo',
+      'Anh yêu em', 'ฉันรักเธอ', 'Aku cinta kamu'
+    ];
+
+    let started = false;
+    function launchHeartProtocol() {
+      if (started) return;
+      started = true;
+
+      terminalEl.style.display = 'none';
+      swarmEl.style.display = 'block';
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      let count = 0;
+      const maxWords = 190;
+
+      const interval = setInterval(() => {
+        if (count >= maxWords) {
+          clearInterval(interval);
+          return;
+        }
+        const el = document.createElement('div');
+        el.className = 'word ' + (Math.random() < 0.38 ? 'red' : 'white');
+        el.textContent = phrases[Math.floor(Math.random() * phrases.length)];
+
+        const size = 11 + Math.floor(Math.random() * 14);
+        el.style.fontSize = size + 'px';
+        el.style.left = Math.max(4, Math.random() * (w - 110)) + 'px';
+        el.style.top = Math.max(4, Math.random() * (h - 28)) + 'px';
+
+        swarmEl.appendChild(el);
+        requestAnimationFrame(() => el.classList.add('show'));
+        count++;
+      }, 65);
+    }
+
+    openBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      launchHeartProtocol();
+    });
+    terminalEl.addEventListener('click', launchHeartProtocol);
+  </script>
+</body>
+</html>
