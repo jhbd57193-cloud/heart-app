@@ -122,27 +122,48 @@
     const phrases = [
       'Я тебе кохаю', 'I love you', 'Te amo', 'Je t’aime', 'Ich liebe dich',
       'Ti amo', 'Seni seviyorum', 'Kocham cię', '愛してる', '사랑해',
-      'Я тебя люблю', 'Ik hou van jou', 'Eu te amo', 'Anh yêu em', 'รักนะ'
+      'Я тебя люблю', 'Ik hou van jou', 'Eu te amo', 'Anh yêu em', 'รักนะ',
+      '❤', '♥'
     ];
 
-    function heartPoint(t) {
-      const x = 16 * Math.pow(Math.sin(t), 3);
-      const y = -(
-        13 * Math.cos(t) -
-        5 * Math.cos(2 * t) -
-        2 * Math.cos(3 * t) -
-        Math.cos(4 * t)
-      );
-      return { x, y };
-    }
+    // Точна маска серця на окремому канвасі — гарантує 100% заповнення без дір
+    function buildHeartMask(w, h, cx, cy, scale) {
+      const maskCanvas = document.createElement('canvas');
+      maskCanvas.width = w;
+      maskCanvas.height = h;
+      const mctx = maskCanvas.getContext('2d');
 
-    // Точна перевірка, чи точка (hx, hy) у нормалізованих координатах серця лежить всередині
-    function inHeartFill(x, y) {
-      // x приблизно [-16..16], y приблизно [-17..13]
-      const nx = x / 16.5;
-      const ny = -(y + 1.5) / 14.5;
-      const f = Math.pow(nx * nx + ny * ny - 1, 3) - nx * nx * Math.pow(ny, 3);
-      return f <= 0.04;
+      mctx.fillStyle = '#000';
+      mctx.fillRect(0, 0, w, h);
+
+      mctx.save();
+      mctx.translate(cx, cy);
+      mctx.beginPath();
+      const steps = 360;
+      for (let i = 0; i <= steps; i++) {
+        const t = (i / steps) * Math.PI * 2;
+        const x = 16 * Math.pow(Math.sin(t), 3) * scale;
+        const y = -(
+          13 * Math.cos(t) -
+          5 * Math.cos(2 * t) -
+          2 * Math.cos(3 * t) -
+          Math.cos(4 * t)
+        ) * scale;
+        if (i === 0) mctx.moveTo(x, y);
+        else mctx.lineTo(x, y);
+      }
+      mctx.closePath();
+      mctx.fillStyle = '#fff';
+      mctx.fill();
+      mctx.restore();
+
+      const data = mctx.getImageData(0, 0, w, h).data;
+      return (x, y) => {
+        const ix = Math.round(x);
+        const iy = Math.round(y);
+        if (ix < 0 || iy < 0 || ix >= w || iy >= h) return false;
+        return data[(iy * w + ix) * 4] > 128;
+      };
     }
 
     let started = false;
@@ -162,73 +183,115 @@
 
       const scale = Math.min(w, h) / 34;
       const cx = w / 2;
-      const cy = h / 2 - scale * 0.8;
+      const cy = h / 2 - scale * 0.7;
+
+      const isInside = buildHeartMask(w, h, cx, cy, scale);
+      const fontFamily = 'ui-monospace, Menlo, Consolas, monospace';
+
+      // Карта зайнятості для прибирання щілин без зайвої каші
+      const cell = 4;
+      const cols = Math.ceil(w / cell);
+      const rows = Math.ceil(h / cell);
+      const occupied = new Uint8Array(cols * rows);
+
+      function markRect(x, y, rw, rh, pad = 0) {
+        const c0 = Math.max(0, Math.floor((x - rw / 2 - pad) / cell));
+        const c1 = Math.min(cols - 1, Math.floor((x + rw / 2 + pad) / cell));
+        const r0 = Math.max(0, Math.floor((y - rh / 2 - pad) / cell));
+        const r1 = Math.min(rows - 1, Math.floor((y + rh / 2 + pad) / cell));
+        for (let r = r0; r <= r1; r++) {
+          for (let c = c0; c <= c1; c++) {
+            occupied[r * cols + c] = 1;
+          }
+        }
+      }
+
+      function rectFree(x, y, rw, rh) {
+        const c0 = Math.max(0, Math.floor((x - rw / 2) / cell));
+        const c1 = Math.min(cols - 1, Math.floor((x + rw / 2) / cell));
+        const r0 = Math.max(0, Math.floor((y - rh / 2) / cell));
+        const r1 = Math.min(rows - 1, Math.floor((y + rh / 2) / cell));
+        for (let r = r0; r <= r1; r++) {
+          for (let c = c0; c <= c1; c++) {
+            if (occupied[r * cols + c]) return false;
+          }
+        }
+        return true;
+      }
 
       const items = [];
+      const rowHeight = Math.max(9, Math.min(12, Math.round(scale * 0.45)));
 
-      // 1) Рівномірне заповнення середини та контуру сіткою з легким джиттером
-      const stepX = Math.max(46, scale * 3.1);
-      const stepY = Math.max(12, scale * 0.82);
+      // Прохід 1: щільні горизонтальні стрічки всередині маски серця
+      for (let y = rowHeight * 0.6; y < h; y += rowHeight) {
+        let x = 0;
+        let idx = Math.floor(y / rowHeight);
+        while (x < w) {
+          const phrase = phrases[(idx + Math.floor(Math.random() * 4)) % phrases.length];
+          ctx.font = `700 ${rowHeight}px ${fontFamily}`;
+          const tw = ctx.measureText(phrase).width;
+          const midX = x + tw / 2;
 
-      const minX = -17 * scale;
-      const maxX = 17 * scale;
-      const minY = -18 * scale;
-      const maxY = 16 * scale;
+          if (isInside(midX, y) && isInside(x + 2, y) && isInside(x + tw - 2, y)) {
+            const onEdge =
+              !isInside(midX, y - rowHeight * 0.9) ||
+              !isInside(midX, y + rowHeight * 0.9) ||
+              !isInside(x - 4, y) ||
+              !isInside(x + tw + 4, y);
 
-      let idx = 0;
-      for (let py = minY; py <= maxY; py += stepY) {
-        const rowShift = (Math.floor((py - minY) / stepY) % 2) * (stepX * 0.5);
-        for (let px = minX + rowShift; px <= maxX; px += stepX) {
-          const hx = px / scale;
-          const hy = py / scale;
-          if (!inHeartFill(hx, hy)) continue;
-
-          const jitterX = (Math.random() - 0.5) * stepX * 0.25;
-          const jitterY = (Math.random() - 0.5) * stepY * 0.2;
-
-          // Визначаємо, чи це край серця (для червоного акценту)
-          const edgeCheck =
-            !inHeartFill((hx + 1.8), hy) ||
-            !inHeartFill((hx - 1.8), hy) ||
-            !inHeartFill(hx, (hy + 1.8)) ||
-            !inHeartFill(hx, (hy - 1.8));
-
-          const isRed = edgeCheck || Math.random() < 0.24;
-          const size = Math.max(8, Math.min(11.5, scale * 0.46));
-
-          items.push({
-            x: cx + px + jitterX,
-            y: cy + py + jitterY,
-            text: phrases[(idx + Math.floor(Math.random() * 3)) % phrases.length],
-            size,
-            color: isRed ? '#ff2a44' : '#f4f4f4',
-            delay: Math.min(1400, idx * 3.2),
-            alpha: 0
-          });
+            const color = onEdge || Math.random() < 0.25 ? '#ff2a44' : '#f5f5f5';
+            items.push({
+              x: midX,
+              y,
+              text: phrase,
+              size: rowHeight,
+              color,
+              delay: Math.min(1100, (y / h) * 850 + Math.random() * 200),
+              alpha: 0
+            });
+            markRect(midX, y, tw, rowHeight, 0);
+            x += tw + 1;
+          } else {
+            x += 4;
+          }
           idx++;
         }
       }
 
-      // 2) Додатковий чіткий контур поверх, щоб краї були ідеально читабельні
-      for (let i = 0; i < 140; i++) {
-        const t = (i / 140) * Math.PI * 2;
-        const p = heartPoint(t);
-        items.push({
-          x: cx + p.x * scale,
-          y: cy + p.y * scale,
-          text: phrases[i % phrases.length],
-          size: Math.max(9, Math.min(12, scale * 0.52)),
-          color: i % 2 === 0 ? '#ff2a44' : '#ffffff',
-          delay: 120 + i * 6,
-          alpha: 0
-        });
+      // Прохід 2: добиваємо дрібні щілини всередині серця
+      const fillerTexts = ['♥', '❤', 'I ♥ U', 'Te amo', 'Я ♥', '愛', '사랑'];
+      for (let y = 4; y < h; y += 5) {
+        for (let x = 4; x < w; x += 6) {
+          if (!isInside(x, y)) continue;
+          const r = Math.floor(y / cell);
+          const c = Math.floor(x / cell);
+          if (occupied[r * cols + c]) continue;
+
+          const size = 7;
+          const text = fillerTexts[(x + y) % fillerTexts.length];
+          ctx.font = `700 ${size}px ${fontFamily}`;
+          const tw = ctx.measureText(text).width;
+
+          if (rectFree(x, y, tw * 0.85, size * 0.85)) {
+            items.push({
+              x,
+              y,
+              text,
+              size,
+              color: Math.random() < 0.55 ? '#ff2a44' : '#e6e6e6',
+              delay: 550 + Math.random() * 650,
+              alpha: 0
+            });
+            markRect(x, y, tw * 0.85, size * 0.85, 0);
+          }
+        }
       }
 
       const startTime = performance.now();
 
       function render(now) {
         const elapsed = now - startTime;
-        const pulse = 1 + Math.sin(now * 0.004) * 0.03;
+        const pulse = 1 + Math.sin(now * 0.004) * 0.025;
 
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, w, h);
@@ -238,20 +301,27 @@
         ctx.scale(pulse, pulse);
         ctx.translate(-cx, -cy);
 
+        ctx.shadowColor = 'rgba(255, 42, 68, 0.35)';
+        ctx.shadowBlur = 10;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
+        let lastSize = -1;
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
           if (elapsed < it.delay) continue;
-          it.alpha = Math.min(1, it.alpha + 0.12);
+          it.alpha = Math.min(1, it.alpha + 0.14);
           ctx.globalAlpha = it.alpha;
           ctx.fillStyle = it.color;
-          ctx.font = `700 ${it.size.toFixed(1)}px ui-monospace, Menlo, Consolas, monospace`;
+          if (it.size !== lastSize) {
+            ctx.font = `700 ${it.size}px ${fontFamily}`;
+            lastSize = it.size;
+          }
           ctx.fillText(it.text, it.x, it.y);
         }
 
         ctx.restore();
+        ctx.shadowBlur = 0;
         ctx.globalAlpha = 1;
         requestAnimationFrame(render);
       }
