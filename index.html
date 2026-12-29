@@ -126,7 +126,6 @@
       '❤', '♥'
     ];
 
-    // Точна маска серця на окремому канвасі — гарантує 100% заповнення без дір
     function buildHeartMask(w, h, cx, cy, scale) {
       const maskCanvas = document.createElement('canvas');
       maskCanvas.width = w;
@@ -188,7 +187,6 @@
       const isInside = buildHeartMask(w, h, cx, cy, scale);
       const fontFamily = 'ui-monospace, Menlo, Consolas, monospace';
 
-      // Карта зайнятості для прибирання щілин без зайвої каші
       const cell = 4;
       const cols = Math.ceil(w / cell);
       const rows = Math.ceil(h / cell);
@@ -222,7 +220,10 @@
       const items = [];
       const rowHeight = Math.max(9, Math.min(12, Math.round(scale * 0.45)));
 
-      // Прохід 1: щільні горизонтальні стрічки всередині маски серця
+      let minX = Infinity;
+      let maxX = -Infinity;
+
+      // Прохід 1: щільні горизонтальні стрічки
       for (let y = rowHeight * 0.6; y < h; y += rowHeight) {
         let x = 0;
         let idx = Math.floor(y / rowHeight);
@@ -240,13 +241,15 @@
               !isInside(x + tw + 4, y);
 
             const color = onEdge || Math.random() < 0.25 ? '#ff2a44' : '#f5f5f5';
+            if (midX < minX) minX = midX;
+            if (midX > maxX) maxX = midX;
+
             items.push({
               x: midX,
               y,
               text: phrase,
               size: rowHeight,
               color,
-              delay: Math.min(1100, (y / h) * 850 + Math.random() * 200),
               alpha: 0
             });
             markRect(midX, y, tw, rowHeight, 0);
@@ -258,7 +261,7 @@
         }
       }
 
-      // Прохід 2: добиваємо дрібні щілини всередині серця
+      // Прохід 2: добиваємо дрібні щілини
       const fillerTexts = ['♥', '❤', 'I ♥ U', 'Te amo', 'Я ♥', '愛', '사랑'];
       for (let y = 4; y < h; y += 5) {
         for (let x = 4; x < w; x += 6) {
@@ -273,13 +276,15 @@
           const tw = ctx.measureText(text).width;
 
           if (rectFree(x, y, tw * 0.85, size * 0.85)) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+
             items.push({
               x,
               y,
               text,
               size,
               color: Math.random() < 0.55 ? '#ff2a44' : '#e6e6e6',
-              delay: 550 + Math.random() * 650,
               alpha: 0
             });
             markRect(x, y, tw * 0.85, size * 0.85, 0);
@@ -287,11 +292,20 @@
         }
       }
 
+      // Повільне проявлення зліва направо (від одного краю до іншого)
+      const spanX = Math.max(1, maxX - minX);
+      const sweepDuration = 4200; // мс (збільш, якщо хочеш ще повільніше)
+      for (let i = 0; i < items.length; i++) {
+        const t = (items[i].x - minX) / spanX;
+        items[i].delay = t * sweepDuration + (Math.random() - 0.5) * 180;
+      }
+
       const startTime = performance.now();
 
       function render(now) {
         const elapsed = now - startTime;
-        const pulse = 1 + Math.sin(now * 0.004) * 0.025;
+        const sweepDone = elapsed > sweepDuration + 600;
+        const pulse = sweepDone ? 1 + Math.sin(now * 0.004) * 0.025 : 1;
 
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, w, h);
@@ -310,7 +324,7 @@
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
           if (elapsed < it.delay) continue;
-          it.alpha = Math.min(1, it.alpha + 0.14);
+          it.alpha = Math.min(1, it.alpha + 0.055);
           ctx.globalAlpha = it.alpha;
           ctx.fillStyle = it.color;
           if (it.size !== lastSize) {
