@@ -27,6 +27,7 @@
       justify-content: center;
       gap: 14px;
       cursor: pointer;
+      z-index: 2;
     }
 
     .line-sys { color: #e5394d; font-size: 15px; }
@@ -56,29 +57,14 @@
       margin-top: 6px;
     }
 
-    #swarm {
+    #heartCanvas {
       position: fixed;
       inset: 0;
-      background: #000;
+      width: 100%;
+      height: 100%;
       display: none;
-      overflow: hidden;
+      background: #000;
     }
-
-    .word {
-      position: absolute;
-      white-space: nowrap;
-      font-weight: 700;
-      opacity: 0;
-      transform: scale(0.85);
-      transition: opacity 0.35s ease, transform 0.35s ease;
-      pointer-events: none;
-    }
-    .word.show {
-      opacity: 1;
-      transform: scale(1);
-    }
-    .word.red { color: #e5394d; }
-    .word.white { color: #f5f5f5; }
   </style>
 </head>
 <body>
@@ -90,7 +76,7 @@
     <div class="sub">(или просто нажми в любом месте)</div>
   </div>
 
-  <div id="swarm"></div>
+  <canvas id="heartCanvas"></canvas>
 
   <script>
     const tg = window.Telegram?.WebApp;
@@ -109,7 +95,8 @@
     const statusEl = document.getElementById('statusLine');
     const hintEl = document.getElementById('hintLine');
     const terminalEl = document.getElementById('terminal');
-    const swarmEl = document.getElementById('swarm');
+    const canvas = document.getElementById('heartCanvas');
+    const ctx = canvas.getContext('2d');
     const openBtn = document.getElementById('openBtn');
 
     function typeText(el, text, speed, cb) {
@@ -135,9 +122,27 @@
     const phrases = [
       'Я тебе кохаю', 'I love you', 'Te amo', 'Je t’aime', 'Ich liebe dich',
       'Ti amo', 'Seni seviyorum', 'Kocham cię', '愛してる', '사랑해',
-      'Я тебя люблю', 'Ik hou van jou', 'Jag älskar dig', 'Eu te amo',
-      'Anh yêu em', 'ฉันรักเธอ', 'Aku cinta kamu'
+      'Я тебя люблю', 'Ik hou van jou', 'Eu te amo', 'Anh yêu em', 'รักนะ'
     ];
+
+    function heartPoint(t) {
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = -(
+        13 * Math.cos(t) -
+        5 * Math.cos(2 * t) -
+        2 * Math.cos(3 * t) -
+        Math.cos(4 * t)
+      );
+      return { x, y };
+    }
+
+    function isInsideHeart(nx, ny) {
+      // Нормалізована перевірка для щільного заповнення серця
+      const x = nx * 1.15;
+      const y = -ny * 1.15 + 0.12;
+      const a = x * x + y * y - 0.55;
+      return a * a * a - x * x * y * y * y <= 0;
+    }
 
     let started = false;
     function launchHeartProtocol() {
@@ -145,31 +150,110 @@
       started = true;
 
       terminalEl.style.display = 'none';
-      swarmEl.style.display = 'block';
+      canvas.style.display = 'block';
 
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = window.innerWidth;
       const h = window.innerHeight;
-      let count = 0;
-      const maxWords = 190;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const interval = setInterval(() => {
-        if (count >= maxWords) {
-          clearInterval(interval);
-          return;
+      const scale = Math.min(w, h) / 36;
+      const cx = w / 2;
+      const cy = h / 2 - scale * 1.2;
+
+      const items = [];
+      const total = 420;
+
+      // 1) Щільний контур серця
+      for (let i = 0; i < 120; i++) {
+        const t = (i / 120) * Math.PI * 2;
+        const p = heartPoint(t);
+        items.push({
+          x: cx + p.x * scale,
+          y: cy + p.y * scale,
+          text: phrases[i % phrases.length],
+          size: Math.max(9, Math.min(13, scale * 0.62)),
+          color: i % 3 === 0 ? '#ff2a44' : '#ffffff',
+          delay: i * 10,
+          alpha: 0
+        });
+      }
+
+      // 2) Щільне заповнення середини серця без великих проміжків
+      let attempts = 0;
+      while (items.length < total && attempts < 18000) {
+        attempts++;
+        const t = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(Math.random());
+        const p = heartPoint(t);
+        const x = cx + p.x * scale * r;
+        const y = cy + p.y * scale * r;
+        const text = phrases[Math.floor(Math.random() * phrases.length)];
+        const size = Math.max(8, Math.min(12, scale * (0.42 + Math.random() * 0.22)));
+
+        // Перевірка мінімальної відстані, щоб текст не зливався в кашу
+        const minDist = size * 1.35;
+        let ok = true;
+        for (let j = 0; j < items.length; j += 2) {
+          const dx = items[j].x - x;
+          const dy = items[j].y - y;
+          if (dx * dx + dy * dy < minDist * minDist) {
+            ok = false;
+            break;
+          }
         }
-        const el = document.createElement('div');
-        el.className = 'word ' + (Math.random() < 0.38 ? 'red' : 'white');
-        el.textContent = phrases[Math.floor(Math.random() * phrases.length)];
+        if (!ok) continue;
 
-        const size = 11 + Math.floor(Math.random() * 14);
-        el.style.fontSize = size + 'px';
-        el.style.left = Math.max(4, Math.random() * (w - 110)) + 'px';
-        el.style.top = Math.max(4, Math.random() * (h - 28)) + 'px';
+        const distFromEdge = 1 - r;
+        const color =
+          distFromEdge < 0.18 || Math.random() < 0.28 ? '#e5394d' : '#f4f4f4';
 
-        swarmEl.appendChild(el);
-        requestAnimationFrame(() => el.classList.add('show'));
-        count++;
-      }, 65);
+        items.push({
+          x,
+          y,
+          text,
+          size,
+          color,
+          delay: 400 + items.length * 8,
+          alpha: 0
+        });
+      }
+
+      const startTime = performance.now();
+
+      function render(now) {
+        const elapsed = now - startTime;
+        const pulse = 1 + Math.sin(now * 0.004) * 0.035;
+
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(pulse, pulse);
+        ctx.translate(-cx, -cy);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          if (elapsed < it.delay) continue;
+          it.alpha = Math.min(1, it.alpha + 0.08);
+          ctx.globalAlpha = it.alpha;
+          ctx.fillStyle = it.color;
+          ctx.font = `700 ${it.size.toFixed(1)}px ui-monospace, Menlo, Consolas, monospace`;
+          ctx.fillText(it.text, it.x, it.y);
+        }
+
+        ctx.restore();
+        ctx.globalAlpha = 1;
+        requestAnimationFrame(render);
+      }
+
+      requestAnimationFrame(render);
     }
 
     openBtn.addEventListener('click', (e) => {
